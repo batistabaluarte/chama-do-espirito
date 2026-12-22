@@ -178,7 +178,6 @@
 <div class="acoes">
   <button id="btn-desfazer">↩ Desfazer</button>
   <button id="btn-dica">💡 Dica</button>
-  <button id="btn-recomecar">⟳ Recomeçar</button>
   <button id="btn-como">? Como jogar</button>
   <button id="btn-loja">🛍️ Loja</button>
 </div>
@@ -226,7 +225,7 @@
       <div style="background:#8fae4c">🔥</div><div style="background:#8fae4c" class="x">✕</div><div style="background:#e3b93e" class="x">✕</div><div style="background:#e3b93e" class="x">✕</div>
     </div>
     <ul>
-      <li>Toque numa casa para marcar <b>✕</b>, toque de novo para acender a <b>🔥</b>, e mais uma vez para limpar. Arraste para marcar vários ✕.</li>
+      <li><b>Um toque</b> numa casa vazia marca <b>✕</b>. <b>Dois toques rápidos</b> na mesma casa acendem a <b>🔥</b> (vale também numa casa que já tem ✕). <b>Um toque onde já tem ✕</b> limpa a casa, e um toque numa chama acesa apaga a chama. Arraste para marcar vários ✕.</li>
       <li>Acender no lugar errado apaga uma das suas <b>3 vidas</b>. Você tem <b>1 dica</b> por fase.</li>
       <li>Vencer uma fase marca o <b>dia como cumprido</b> 🔥. Cada <b>chama que sobrar</b> vira <b>1 moeda</b> 🪙: venceu com as 3 chamas, ganha 3 moedas; perdeu 1, ganha 2.</li>
       <li>A cada <b>7 dias jogados</b> você ganha um <b>bônus</b> 🎁 com moedas e um efeito.</li>
@@ -639,38 +638,65 @@ function mostrarBonus(){
     '<br><span style="font-size:14px">Total: '+totalDias()+' dias jogados · novo ciclo de 7 começou</span>';
   $('modal-bonus').classList.add('abre');
 }
+/* Controles de Junio: 1 toque marca X, 2 toques rápidos acendem a chama,
+   1 toque onde já tem X limpa a casa, 1 toque na chama apaga a chama.
+   O primeiro toque responde na hora (sem esperar), e o segundo toque rápido
+   na mesma casa converte o resultado em chama. */
+let ultimoToque=null; /* {i,j,quando,antes} do toque que pode virar toque duplo */
+const JANELA_DUPLO=340; /* ms entre os dois toques */
+function acenderChama(i,j){
+  /* Tentativa de chama (toque duplo). Histórico já registrado no 1º toque. */
+  if(jogo.solucao[i]===j){
+    jogo.marcas[i][j]=2;
+    desenhar(); salvar();
+    verificarVitoria();
+    return;
+  }
+  /* Chama errada: perde vida e a casa volta ao vazio */
+  const corJaTemChama=jogo.marcas.some((linha,li)=>linha.some((m,lj)=>
+    (m===2||m===3)&&jogo.regioes[li][lj]===jogo.regioes[i][j]));
+  jogo.marcas[i][j]=0;
+  jogo.vidas--;
+  desenhar(); salvar();
+  const el=casaEl(i,j);
+  el.classList.add('erro');
+  setTimeout(()=>el.classList.remove('erro'),450);
+  if(navigator.vibrate)navigator.vibrate(120);
+  if(corJaTemChama&&jogo.vidas>0)
+    mostrarToast('🔥 Essa cor já tem uma chama: é 1 por cor. Você perdeu uma vida.');
+  if(jogo.vidas<=0&&progresso.colecao.vidasExtras>0){
+    progresso.colecao.vidasExtras--; jogo.vidas=1;
+    desenhar(); salvar();
+    mostrarToast('❤️ Vida extra usada! Você segue na fase com 1 vida.');
+  }else if(jogo.vidas<=0)setTimeout(()=>$('modal-fim').classList.add('abre'),500);
+}
 function tocar(i,j){
   if(document.querySelector('.modal.abre'))return;
   const atual=jogo.marcas[i][j];
-  if(atual===3)return; /* chama da dica fica fixa */
+  if(atual===3){ultimoToque=null;return} /* chama da dica fica fixa */
   iniciarRelogio();
-  if(atual===0){registrarHistorico();jogo.marcas[i][j]=1}
-  else if(atual===1){
-    if(jogo.solucao[i]===j){
-      registrarHistorico(); jogo.marcas[i][j]=2;
-    }else{
-      /* Segunda chama na mesma cor/bloco: erro, perde vida, com aviso claro */
-      const corJaTemChama=jogo.marcas.some((linha,li)=>linha.some((m,lj)=>
-        (m===2||m===3)&&jogo.regioes[li][lj]===jogo.regioes[i][j]));
-      jogo.vidas--;
-      desenhar(); salvar();
-      const el=casaEl(i,j);
-      el.classList.add('erro');
-      setTimeout(()=>el.classList.remove('erro'),450);
-      if(navigator.vibrate)navigator.vibrate(120);
-      if(corJaTemChama&&jogo.vidas>0)
-        mostrarToast('🔥 Essa cor já tem uma chama: é 1 por cor. Você perdeu uma vida.');
-      if(jogo.vidas<=0&&progresso.colecao.vidasExtras>0){
-        progresso.colecao.vidasExtras--; jogo.vidas=1;
-        desenhar(); salvar();
-        mostrarToast('❤️ Vida extra usada! Você segue na fase com 1 vida.');
-      }else if(jogo.vidas<=0)setTimeout(()=>$('modal-fim').classList.add('abre'),500);
-      return;
-    }
+  const agora=performance.now();
+  /* Segundo toque rápido na mesma casa: acende a chama.
+     Vale vindo de casa vazia (1º toque marcou X) ou de casa com X
+     (1º toque limpou): nos dois casos o 2º toque acende. */
+  if(ultimoToque&&ultimoToque.i===i&&ultimoToque.j===j&&
+     agora-ultimoToque.quando<=JANELA_DUPLO&&(atual===0||atual===1)){
+    ultimoToque=null;
+    acenderChama(i,j);
+    return;
   }
-  else if(atual===2){registrarHistorico();jogo.marcas[i][j]=0}
+  ultimoToque=null;
+  registrarHistorico();
+  if(atual===0){
+    jogo.marcas[i][j]=1; /* 1 toque: marca X na hora */
+    ultimoToque={i,j,quando:agora,antes:0};
+  }else if(atual===1){
+    jogo.marcas[i][j]=0; /* 1 toque onde já tem X: limpa a casa */
+    ultimoToque={i,j,quando:agora,antes:1};
+  }else if(atual===2){
+    jogo.marcas[i][j]=0; /* 1 toque na chama: apaga, sem perder vida */
+  }
   desenhar(); salvar();
-  verificarVitoria();
 }
 /* Toque e arrastar para marcar vários X */
 let arrastando=false,arrastou=false;
@@ -694,7 +720,7 @@ tabuleiroEl.addEventListener('pointermove',e=>{
   if(pos[0]===inicio[0]&&pos[1]===inicio[1]&&!arrastou)return;
   if(!arrastou){
     /* começou a arrastar: a casa inicial vira X se estava vazia */
-    arrastou=true; iniciarRelogio(); registrarHistorico();
+    arrastou=true; ultimoToque=null; iniciarRelogio(); registrarHistorico();
     if(jogo.marcas[inicio[0]][inicio[1]]===0)jogo.marcas[inicio[0]][inicio[1]]=1;
   }
   if(jogo.marcas[pos[0]][pos[1]]===0){jogo.marcas[pos[0]][pos[1]]=1;desenhar()}
@@ -719,11 +745,6 @@ document.querySelectorAll('#niveis button').forEach(b=>{
 $('btn-desfazer').addEventListener('click',()=>{
   if(!historico.length)return;
   jogo.marcas=JSON.parse(historico.pop());
-  desenhar(); salvar();
-});
-$('btn-recomecar').addEventListener('click',()=>{
-  jogo.marcas=Array.from({length:jogo.n},()=>Array(jogo.n).fill(0));
-  jogo.vidas=3; jogo.dicaUsada=false; jogo.segundos=0; jogo.comecou=false; historico=[];
   desenhar(); salvar();
 });
 $('btn-dica').addEventListener('click',()=>{
