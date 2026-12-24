@@ -1,6 +1,6 @@
 /* Chama do Espírito: cópia offline da página e dos ícones.
    Depois da primeira abertura com internet, o jogo abre e joga sem conexão. */
-const CACHE = 'chama-do-espirito-v8';
+const CACHE = 'chama-do-espirito-v9';
 const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 
 self.addEventListener('install', (e) => {
